@@ -4,7 +4,7 @@ The BioNexus platform: a Streamlit web app that helps biotechnology students, re
 lecturers and laboratories analyse sequences, read literature and produce reports.
 
 **Live app:** https://bionexus-app.streamlit.app  
-**Website:** https://bionexus-website.vercel.app
+**Website:** https://bionexus.co.ke
 
 > **Core principle:** every number comes from scientific software (Biopython, NCBI).
 > The AI model (Gemini) only explains results it is given. Every output is labelled

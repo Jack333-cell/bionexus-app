@@ -39,5 +39,5 @@ else:
     st.warning("AI explanations are off — computed analyses still work. Add `GEMINI_API_KEY` in the app's secrets to enable them.")
 st.caption("Early access beta · Please don't upload confidential, unpublished-proprietary or patient-identifiable data. "
            "Not for clinical diagnosis. Fair-use limits apply to AI and database requests. "
-           "By using BioNexus you agree to the [Terms](https://bionexus-website.vercel.app/terms) and "
-           "[Privacy Policy](https://bionexus-website.vercel.app/privacy).")
+           "By using BioNexus you agree to the [Terms](https://bionexus.co.ke/terms) and "
+           "[Privacy Policy](https://bionexus.co.ke/privacy).")

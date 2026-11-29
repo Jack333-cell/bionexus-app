@@ -36,9 +36,9 @@ with st.sidebar:
                "explanation — verify before use.")
     if ai.available():
         st.caption(f"🤖 AI requests left this hour: **{limits.remaining('ai')}**")
-    st.link_button("💬 Send feedback", "https://bionexus-website.vercel.app/feedback?from=app", width="stretch")
-    st.caption("[Website](https://bionexus-website.vercel.app) · "
-               "[Privacy](https://bionexus-website.vercel.app/privacy) · "
-               "[Terms](https://bionexus-website.vercel.app/terms)")
+    st.link_button("💬 Send feedback", "https://bionexus.co.ke/feedback?from=app", width="stretch")
+    st.caption("[Website](https://bionexus.co.ke) · "
+               "[Privacy](https://bionexus.co.ke/privacy) · "
+               "[Terms](https://bionexus.co.ke/terms)")
 
 nav.run()
