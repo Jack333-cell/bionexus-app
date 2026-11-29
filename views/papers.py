@@ -1,6 +1,6 @@
 import streamlit as st
 
-from core import ai, ncbi, ui
+from core import ai, limits, ncbi, ui
 from core.report import ReportItem
 
 ui.setup("Paper assistant")
@@ -25,7 +25,7 @@ def summary_block(key: str, title: str, text: str, sources: list[str], is_abstra
             try:
                 st.session_state[f"{key}_sum"] = ai.summarise_paper(title, text)
             except ai.AIUnavailable as e:
-                st.error(str(e))
+                ui.show_ai_error(e)
     resp = st.session_state.get(f"{key}_sum")
     if resp:
         if is_abstract:
@@ -46,8 +46,14 @@ with tab_search:
     sort = c3.selectbox("Sort", ["relevance", "pub_date"], format_func=lambda s: "Relevance" if s == "relevance" else "Newest")
     if q:
         try:
+            if (q, int(n), sort) != st.session_state.get("_last_pm"):
+                limits.consume("ncbi")  # cached repeats of the same search don't count
+                st.session_state["_last_pm"] = (q, int(n), sort)
             with st.spinner("Searching PubMed…"):
                 papers = _search(q, int(n), sort)
+        except limits.LimitReached as e:
+            st.warning(str(e))
+            papers = []
         except Exception as e:
             st.error(f"PubMed search failed: {e}")
             papers = []

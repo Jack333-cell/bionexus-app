@@ -1,7 +1,7 @@
 """BioNexus analysis app — entry point.  Run:  streamlit run app.py"""
 import streamlit as st
 
-from core import ncbi
+from core import ai, limits, ncbi
 
 st.set_page_config(page_title="BioNexus", page_icon="🧬", layout="wide")
 
@@ -34,6 +34,11 @@ with st.sidebar:
     st.caption(f"📑 Report basket: **{n}** item{'s' if n != 1 else ''}")
     st.caption("Results labelled **Computed** come from Biopython/NCBI. Text labelled **AI** is a model's "
                "explanation — verify before use.")
-    st.caption("[bionexus-website.vercel.app](https://bionexus-website.vercel.app)")
+    if ai.available():
+        st.caption(f"🤖 AI requests left this hour: **{limits.remaining('ai')}**")
+    st.link_button("💬 Send feedback", "https://bionexus-website.vercel.app/feedback", width="stretch")
+    st.caption("[Website](https://bionexus-website.vercel.app) · "
+               "[Privacy](https://bionexus-website.vercel.app/privacy) · "
+               "[Terms](https://bionexus-website.vercel.app/terms)")
 
 nav.run()

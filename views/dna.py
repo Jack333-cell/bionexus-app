@@ -3,7 +3,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from core import dna, ncbi, ui
+from core import dna, limits, ncbi, ui
 from core.report import ReportItem
 
 ui.setup("DNA analysis")
@@ -28,9 +28,12 @@ else:
     acc = st.text_input("GenBank / RefSeq nucleotide accession", placeholder="e.g. NM_000207.3")
     if acc and st.button("Fetch from NCBI"):
         try:
+            limits.consume("ncbi")
             with st.spinner("Fetching from NCBI Nucleotide…"):
                 rid, desc, seq = ncbi.fetch_sequence(acc)
             st.session_state["dna_fetched"] = f">{rid} {desc}\n{seq}"
+        except limits.LimitReached as e:
+            st.warning(str(e))
         except Exception as e:
             st.error(f"Could not fetch {acc}: {e}")
     text = st.session_state.get("dna_fetched", "")

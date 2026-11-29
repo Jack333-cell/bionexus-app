@@ -24,6 +24,15 @@ def setup(title: str, icon: str = "🧬") -> None:
     st.session_state.setdefault("report_items", [])
 
 
+def show_ai_error(e: Exception) -> None:
+    """Friendly message for users; technical detail tucked away for the developer."""
+    st.warning(str(e))
+    details = getattr(e, "details", "")
+    if details:
+        with st.expander("Technical details"):
+            st.code(details[:1500], language=None, wrap_lines=True)
+
+
 def label(kind: str, text: str | None = None) -> None:
     default = {"computed": "Computed · validated", "ai": "AI explanation · verify", "data": "Database"}[kind]
     st.markdown(f'<span class="bn-label bn-{kind}">{text or default}</span>', unsafe_allow_html=True)
@@ -47,7 +56,7 @@ def ai_panel(key: str, kind: str, computed_summary: str, item: ReportItem) -> No
                 resp = ai.explain_results(kind, computed_summary, context)
                 st.session_state[f"{key}_ai"] = resp
             except ai.AIUnavailable as e:
-                st.error(f"AI explanation unavailable right now: {e}")
+                show_ai_error(e)
     resp = st.session_state.get(f"{key}_ai")
     if resp:
         st.markdown('<div class="bn-ai-box">', unsafe_allow_html=True)

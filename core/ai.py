@@ -38,7 +38,21 @@ class AIResponse:
 
 
 class AIUnavailable(RuntimeError):
-    pass
+    """`str(e)` is a friendly, user-facing message; `e.details` holds technical detail."""
+
+    def __init__(self, message: str, details: str = ""):
+        super().__init__(message)
+        self.details = details
+
+
+FRIENDLY_QUOTA = ("BioNexus's free AI allowance is used up for the moment. Please try again in a little "
+                  "while — computed analyses (DNA, protein, charts, reports) keep working.")
+FRIENDLY_DOWN = ("The AI service didn't respond just now. Please try again in a minute — "
+                 "computed analyses keep working.")
+_QUOTA_MARKERS = ("429", "RESOURCE_EXHAUSTED", "rate limit", "rate_limit", "quota")
+
+# If Gemini rejects the key (e.g. AQ. keys), skip it for an hour instead of retrying on every request.
+_gemini_disabled_until = 0.0
 
 
 def _secret(name: str) -> str | None:
@@ -85,7 +99,11 @@ def _gemini(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
             # Key-level rejections (bad key, or AQ. key not accepted) fail on every model — stop early.
             if "API_KEY_INVALID" in msg or "UNAUTHENTICATED" in msg:
                 break
-    raise AIUnavailable("Gemini request failed for all models tried — " + " | ".join(errors))
+    if any("UNAUTHENTICATED" in e or "API_KEY_INVALID" in e for e in errors):
+        global _gemini_disabled_until
+        import time
+        _gemini_disabled_until = time.time() + 3600
+    raise AIUnavailable(FRIENDLY_DOWN, "Gemini: " + " | ".join(errors))
 
 
 def _openai_compatible(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
@@ -97,34 +115,50 @@ def _openai_compatible(prompt: str, system: str, history: list[dict] | None) -> 
     messages = [{"role": "system", "content": system}]
     messages += [{"role": t["role"], "content": t["content"]} for t in history or []]
     messages.append({"role": "user", "content": prompt})
-    r = requests.post(
-        f"{base}/chat/completions",
-        headers={"Authorization": f"Bearer {_secret('OPENAI_COMPAT_API_KEY')}"},
-        json={"model": model, "messages": messages, "temperature": 0.3},
-        timeout=90,
-    )
+    try:
+        r = requests.post(
+            f"{base}/chat/completions",
+            headers={"Authorization": f"Bearer {_secret('OPENAI_COMPAT_API_KEY')}"},
+            json={"model": model, "messages": messages, "temperature": 0.3},
+            timeout=90,
+        )
+    except requests.RequestException as e:
+        raise AIUnavailable(FRIENDLY_DOWN, f"{base}: {e}") from e
     if r.status_code != 200:
-        raise AIUnavailable(f"{base} returned {r.status_code}: {r.text[:300]}")
+        raise AIUnavailable(FRIENDLY_DOWN, f"{base} returned {r.status_code}: {r.text[:300]}")
     host = base.split("//")[-1].split("/")[0]
     provider = {"api.groq.com": "Groq", "openrouter.ai": "OpenRouter", "api.openai.com": "OpenAI"}.get(host, host)
     return AIResponse(r.json()["choices"][0]["message"]["content"], model, provider)
 
 
 def ask(prompt: str, history: list[dict] | None = None, system: str = SYSTEM_PROMPT) -> AIResponse:
-    errors = []
-    if _secret("GEMINI_API_KEY"):
+    import time
+
+    from . import limits
+
+    try:
+        limits.consume("ai")
+    except limits.LimitReached as e:
+        raise AIUnavailable(str(e), "per-visitor or global hourly limit") from e
+
+    details = []
+    if _secret("GEMINI_API_KEY") and time.time() >= _gemini_disabled_until:
         try:
             return _gemini(prompt, system, history)
         except AIUnavailable as e:
-            errors.append(str(e))
+            details.append(e.details)
     if _secret("OPENAI_COMPAT_API_KEY"):
         try:
             return _openai_compatible(prompt, system, history)
         except AIUnavailable as e:
-            errors.append(str(e))
-    if not errors:
-        raise AIUnavailable("No AI provider configured. Add GEMINI_API_KEY to the app's secrets.")
-    raise AIUnavailable(" | ".join(errors))
+            details.append(e.details)
+    if not details:
+        if _secret("GEMINI_API_KEY"):  # Gemini skipped (disabled) and no fallback configured
+            raise AIUnavailable(FRIENDLY_DOWN, "Gemini temporarily disabled after a key rejection")
+        raise AIUnavailable("AI explanations are not configured on this server.", "no provider keys")
+    joined = " | ".join(details)
+    friendly = FRIENDLY_QUOTA if any(m.lower() in joined.lower() for m in _QUOTA_MARKERS) else FRIENDLY_DOWN
+    raise AIUnavailable(friendly, joined)
 
 
 def explain_results(kind: str, computed_summary: str, user_context: str = "") -> AIResponse:

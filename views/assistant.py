@@ -49,7 +49,7 @@ if prompt:
                 st.session_state.chat.append({"role": "assistant", "content": resp.text,
                                               "model": f"{resp.provider} {resp.model}"})
             except ai.AIUnavailable as e:
-                st.error(str(e))
+                ui.show_ai_error(e)
 
 if st.session_state.chat and st.session_state.chat[-1]["role"] == "assistant":
     if st.button("➕ Add last answer to my report"):
