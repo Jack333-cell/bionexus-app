@@ -1,0 +1,135 @@
+"""AI explanation layer.
+
+The model only ever receives (a) the user's question or (b) results already computed
+by scientific software, and is instructed never to produce new numbers.
+Providers are swappable so BioNexus can move from free to paid models without code changes.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+SYSTEM_PROMPT = """You are BioNexus, an assistant for biotechnology and bioinformatics students and researchers.
+Rules:
+1. When given COMPUTED RESULTS, explain and interpret them. Never recalculate, change, or invent numbers;
+   quote values exactly as given. If a needed value is missing, say it was not computed.
+2. Separate established facts from interpretation, and flag uncertainty clearly.
+3. Suggest concrete next steps (e.g. BLAST, a database to check, an experiment, a control).
+4. Do not invent references. If you mention literature, describe it generally or suggest a PubMed search query.
+5. Not for clinical diagnosis. Be concise, use short headings and bullet points, British or American English consistently.
+"""
+
+DEFAULT_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+
+
+@dataclass
+class AIResponse:
+    text: str
+    model: str
+    provider: str
+
+
+class AIUnavailable(RuntimeError):
+    pass
+
+
+def _secret(name: str) -> str | None:
+    val = os.getenv(name)
+    if val:
+        return val
+    try:
+        import streamlit as st
+        return st.secrets.get(name)  # type: ignore[no-any-return]
+    except Exception:
+        return None
+
+
+def available() -> bool:
+    return bool(_secret("GEMINI_API_KEY") or _secret("OPENAI_COMPAT_API_KEY"))
+
+
+def _gemini(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=_secret("GEMINI_API_KEY"))
+    preferred = _secret("GEMINI_MODEL")
+    models = ([preferred] if preferred else []) + [m for m in DEFAULT_MODELS if m != preferred]
+
+    contents = []
+    for turn in history or []:
+        contents.append(types.Content(role="user" if turn["role"] == "user" else "model",
+                                      parts=[types.Part(text=turn["content"])]))
+    contents.append(types.Content(role="user", parts=[types.Part(text=prompt)]))
+
+    last_err: Exception | None = None
+    for model in models:
+        try:
+            resp = client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(system_instruction=system, temperature=0.3),
+            )
+            return AIResponse(text=resp.text or "", model=model, provider="Google Gemini")
+        except Exception as e:  # model not found / quota exceeded → try next
+            last_err = e
+            msg = str(e)
+            if "API key" in msg or "PERMISSION_DENIED" in msg:
+                break
+    raise AIUnavailable(f"Gemini request failed: {last_err}")
+
+
+def _openai_compatible(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
+    """Any OpenAI-compatible endpoint (Groq, OpenRouter, Together, OpenAI…)."""
+    import requests
+
+    base = (_secret("OPENAI_COMPAT_BASE_URL") or "").rstrip("/")
+    model = _secret("OPENAI_COMPAT_MODEL") or ""
+    messages = [{"role": "system", "content": system}]
+    messages += [{"role": t["role"], "content": t["content"]} for t in history or []]
+    messages.append({"role": "user", "content": prompt})
+    r = requests.post(
+        f"{base}/chat/completions",
+        headers={"Authorization": f"Bearer {_secret('OPENAI_COMPAT_API_KEY')}"},
+        json={"model": model, "messages": messages, "temperature": 0.3},
+        timeout=90,
+    )
+    if r.status_code != 200:
+        raise AIUnavailable(f"{base} returned {r.status_code}: {r.text[:300]}")
+    return AIResponse(r.json()["choices"][0]["message"]["content"], model, base)
+
+
+def ask(prompt: str, history: list[dict] | None = None, system: str = SYSTEM_PROMPT) -> AIResponse:
+    errors = []
+    if _secret("GEMINI_API_KEY"):
+        try:
+            return _gemini(prompt, system, history)
+        except AIUnavailable as e:
+            errors.append(str(e))
+    if _secret("OPENAI_COMPAT_API_KEY"):
+        try:
+            return _openai_compatible(prompt, system, history)
+        except AIUnavailable as e:
+            errors.append(str(e))
+    if not errors:
+        raise AIUnavailable("No AI provider configured. Add GEMINI_API_KEY to the app's secrets.")
+    raise AIUnavailable(" | ".join(errors))
+
+
+def explain_results(kind: str, computed_summary: str, user_context: str = "") -> AIResponse:
+    prompt = (
+        f"Explain these {kind} results for a biotechnology student or researcher.\n"
+        f"{('User context: ' + user_context) if user_context else ''}\n\n"
+        f"COMPUTED RESULTS (from validated software — do not change any value):\n{computed_summary}\n\n"
+        "Structure: 1) What the key values mean, 2) What stands out, 3) Caveats, 4) Suggested next steps."
+    )
+    return ask(prompt)
+
+
+def summarise_paper(title: str, text: str) -> AIResponse:
+    prompt = (
+        f"Summarise this paper for an MSc biotechnology student.\nTitle: {title}\n\nTEXT:\n{text[:60000]}\n\n"
+        "Structure: Aim · Methods (explain each technique in one line) · Key findings · Limitations · "
+        "Why it matters. Only use information present in the text; say so if the text is only an abstract."
+    )
+    return ask(prompt)
