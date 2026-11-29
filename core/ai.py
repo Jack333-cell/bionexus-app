@@ -82,7 +82,8 @@ def _gemini(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
         except Exception as e:  # model unavailable, quota, or key type unsupported → try next
             msg = str(e)
             errors.append(f"{model}: {msg[:160]}")
-            if "API_KEY_INVALID" in msg:  # the key itself is wrong — no model will accept it
+            # Key-level rejections (bad key, or AQ. key not accepted) fail on every model — stop early.
+            if "API_KEY_INVALID" in msg or "UNAUTHENTICATED" in msg:
                 break
     raise AIUnavailable("Gemini request failed for all models tried — " + " | ".join(errors))
 
@@ -104,7 +105,9 @@ def _openai_compatible(prompt: str, system: str, history: list[dict] | None) -> 
     )
     if r.status_code != 200:
         raise AIUnavailable(f"{base} returned {r.status_code}: {r.text[:300]}")
-    return AIResponse(r.json()["choices"][0]["message"]["content"], model, base)
+    host = base.split("//")[-1].split("/")[0]
+    provider = {"api.groq.com": "Groq", "openrouter.ai": "OpenRouter", "api.openai.com": "OpenAI"}.get(host, host)
+    return AIResponse(r.json()["choices"][0]["message"]["content"], model, provider)
 
 
 def ask(prompt: str, history: list[dict] | None = None, system: str = SYSTEM_PROMPT) -> AIResponse:

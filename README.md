@@ -37,6 +37,12 @@ pytest -q                                                     # scientific core 
    `GEMINI_API_KEY` (from aistudio.google.com/apikey) and `NCBI_EMAIL`.
 3. Deploy.
 
+## AI providers
+
+Gemini is tried first; if it fails (quota, outage, or Google rejecting the newer `AQ.` key format),
+BioNexus falls back to any OpenAI-compatible provider. The live beta uses **Groq** (free tier,
+model `openai/gpt-oss-120b`) as that fallback.
+
 ## Upgrading AI models later
 
 `core/ai.py` is provider-agnostic. Set `GEMINI_MODEL` to pin a model, or add any
