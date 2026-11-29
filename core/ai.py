@@ -19,7 +19,15 @@ Rules:
 5. Not for clinical diagnosis. Be concise, use short headings and bullet points, British or American English consistently.
 """
 
-DEFAULT_MODELS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+# Newer models first: AI Studio now issues "AQ." authorization keys, which some older
+# models (e.g. the 2.5 family) reject with 401 ACCESS_TOKEN_TYPE_UNSUPPORTED.
+DEFAULT_MODELS = [
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-flash-latest",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash",
+]
 
 
 @dataclass
@@ -62,7 +70,7 @@ def _gemini(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
                                       parts=[types.Part(text=turn["content"])]))
     contents.append(types.Content(role="user", parts=[types.Part(text=prompt)]))
 
-    last_err: Exception | None = None
+    errors: list[str] = []
     for model in models:
         try:
             resp = client.models.generate_content(
@@ -71,12 +79,12 @@ def _gemini(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
                 config=types.GenerateContentConfig(system_instruction=system, temperature=0.3),
             )
             return AIResponse(text=resp.text or "", model=model, provider="Google Gemini")
-        except Exception as e:  # model not found / quota exceeded → try next
-            last_err = e
+        except Exception as e:  # model unavailable, quota, or key type unsupported → try next
             msg = str(e)
-            if "API key" in msg or "PERMISSION_DENIED" in msg:
+            errors.append(f"{model}: {msg[:160]}")
+            if "API_KEY_INVALID" in msg:  # the key itself is wrong — no model will accept it
                 break
-    raise AIUnavailable(f"Gemini request failed: {last_err}")
+    raise AIUnavailable("Gemini request failed for all models tried — " + " | ".join(errors))
 
 
 def _openai_compatible(prompt: str, system: str, history: list[dict] | None) -> AIResponse:
