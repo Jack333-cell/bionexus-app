@@ -3,6 +3,7 @@
 The BioNexus platform: a Streamlit web app that helps biotechnology students, researchers,
 lecturers and laboratories analyse sequences, read literature and produce reports.
 
+**Live app:** https://bionexus-app.streamlit.app  
 **Website:** https://bionexus-website.vercel.app
 
 > **Core principle:** every number comes from scientific software (Biopython, NCBI).
